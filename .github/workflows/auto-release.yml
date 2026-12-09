@@ -36,11 +36,13 @@ env:
   MIN_DAYS: "42"
   MODULE: "snipeit"
   PUBLISH_IMAGES: "ghcr.io/tebbiworld/snipeit"
-  # Ubuntu PHP package of the Snipe-IT image with the PHP2Shell fix
-  # (CVE-2026-109618/109619). Ubuntu backports fixes without changing
-  # PHP_VERSION, so the package version is what is checked.
-  PHP_PACKAGE: "php8.3-common"
-  PHP_MIN_VERSION: "8.3.6-0ubuntu0.24.04.13"
+  # The Snipe-IT image must carry the PHP2Shell fix (CVE-2026-109618/109619).
+  # Ubuntu backports the fix without changing PHP_VERSION (e.g. php8.5-common
+  # 8.5.4-0ubuntu1.6 is patched although 8.5.4 < upstream's fixed 8.5.12), so the
+  # package *changelog*, which lists the CVE ids, is the reliable signal — not the
+  # version number. The installed PHP line also moves over time (8.3 in v8.8.3,
+  # 8.5 in v8.8.6), so the package name is discovered from the image, not pinned.
+  PHP2SHELL_CVES: "CVE-2026-109618 CVE-2026-109619"
 
 jobs:
   release:
@@ -54,19 +56,41 @@ jobs:
         id: upstream
         run: python3 .github/scripts/upstream_check.py
 
-      - name: Check the PHP of the new upstream image
+      - name: Check the new upstream image carries the PHP2Shell fix
         if: steps.upstream.outputs.newer == 'true'
         id: php
         run: |
-          set -e
+          set -euo pipefail
           image="${{ steps.upstream.outputs.first_ref }}"
-          ver=$(docker run --rm --entrypoint dpkg-query "$image" -W -f '${Version}' "$PHP_PACKAGE")
-          echo "version=$ver" >> "$GITHUB_OUTPUT"
-          if ! docker run --rm --entrypoint dpkg "$image" --compare-versions "$ver" ge "$PHP_MIN_VERSION"; then
-            echo "::error::$image ships $PHP_PACKAGE $ver, older than $PHP_MIN_VERSION (PHP2Shell): not released"
+          # Discover the PHP line actually installed (upstream moves it over time),
+          # so the gate keeps working when e.g. v8.8.6 jumps from php8.3 to php8.5.
+          pkg=$(docker run --rm --entrypoint php "$image" \
+                  -r 'echo "php".PHP_MAJOR_VERSION.".".PHP_MINOR_VERSION."-common";')
+          ver=$(docker run --rm --entrypoint dpkg-query "$image" -W -f '${Version}' "$pkg" 2>/dev/null || true)
+          if [ -z "$ver" ]; then
+            echo "::error::$image: no installed $pkg found; the PHP2Shell gate cannot verify this image"
             exit 1
           fi
-          echo "$image: $PHP_PACKAGE $ver"
+          echo "version=$ver" >> "$GITHUB_OUTPUT"
+          echo "package=$pkg" >> "$GITHUB_OUTPUT"
+          # Ubuntu records backported security fixes by CVE id in the package
+          # changelog; require every PHP2Shell CVE to be present (fail closed).
+          changelog=$(docker run --rm --entrypoint sh "$image" -c \
+            "zcat /usr/share/doc/$pkg/changelog.Debian.gz 2>/dev/null || zcat /usr/share/doc/$pkg/changelog.gz 2>/dev/null" || true)
+          if [ -z "$changelog" ]; then
+            echo "::error::$image: no package changelog for $pkg; cannot verify the PHP2Shell fix"
+            exit 1
+          fi
+          # Plain shell match: no pipe, so set -o pipefail cannot trip over a
+          # SIGPIPE from a reader (e.g. grep -q) closing the pipe early.
+          for cve in $PHP2SHELL_CVES; do
+            case "$changelog" in
+              *"$cve"*) ;;
+              *) echo "::error::$image ships $pkg $ver without $cve (PHP2Shell) in its changelog: not released"
+                 exit 1 ;;
+            esac
+          done
+          echo "$image: $pkg $ver carries the PHP2Shell fix ($PHP2SHELL_CVES)"
 
       - name: Check release interval
         id: interval
@@ -101,7 +125,7 @@ jobs:
           import sys
           ver, today, summary = sys.argv[1:]
           lines = "".join(f"- {part} (automatic upstream update).\n" for part in summary.split(", "))
-          entry = f"## {ver} — {today}\n\n{lines}- PHP package of Snipe-IT: ${{ steps.php.outputs.version }}.\n\n"
+          entry = f"## {ver} — {today}\n\n{lines}- PHP package of Snipe-IT: ${{ steps.php.outputs.package }} ${{ steps.php.outputs.version }} (PHP2Shell fix verified).\n\n"
           try:
               s = open("CHANGELOG.md").read()
           except FileNotFoundError:
