@@ -81,11 +81,14 @@ jobs:
             echo "::error::$image: no package changelog for $pkg; cannot verify the PHP2Shell fix"
             exit 1
           fi
+          # Plain shell match: no pipe, so set -o pipefail cannot trip over a
+          # SIGPIPE from a reader (e.g. grep -q) closing the pipe early.
           for cve in $PHP2SHELL_CVES; do
-            if ! printf '%s\n' "$changelog" | grep -q "$cve"; then
-              echo "::error::$image ships $pkg $ver without $cve (PHP2Shell) in its changelog: not released"
-              exit 1
-            fi
+            case "$changelog" in
+              *"$cve"*) ;;
+              *) echo "::error::$image ships $pkg $ver without $cve (PHP2Shell) in its changelog: not released"
+                 exit 1 ;;
+            esac
           done
           echo "$image: $pkg $ver carries the PHP2Shell fix ($PHP2SHELL_CVES)"
 
