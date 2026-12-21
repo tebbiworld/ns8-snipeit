@@ -1,5 +1,11 @@
 # Changelog
 
+## 1.1.1 — 2026-12-21
+
+- MariaDB 11.4.13 → 11.4.14 (automatic upstream update).
+- Node.js 24.16.0-slim → 24.24.0-slim (automatic upstream update).
+- PHP package of Snipe-IT: 8.3.6-0ubuntu0.24.04.13.
+
 ## 1.1.0 – 2026-10-29
 
 - Time zone setting (issue #3): choose the zone of Snipe-IT in the module

@@ -21,13 +21,13 @@ reponame="snipeit"
 # Exposed to the units as ${SNIPE_IT_IMAGE} through org.nethserver.images.
 snipeit_image="docker.io/snipe/snipe-it:v8.8.3@sha256:eb6d78c1bdae46d15177b149fcc14d7cd795d9f6c17e53dc4d87e04da9653218"
 # MariaDB LTS (${MARIADB_IMAGE})
-mariadb_image="docker.io/library/mariadb:11.4.13@sha256:250e1609e93c0e6aecf64bfbab2d84d5e89d2481540fe77447ff6c855c3b1873"
+mariadb_image="docker.io/library/mariadb:11.4.14@sha256:a106fece95d9c406df814614fb6c7922df0687a04b38810c794223e12758eca0"
 
 container=$(buildah from scratch)
 
 if ! buildah containers --format "{{.ContainerName}}" | grep -q nodebuilder-snipeit; then
     echo "Pulling NodeJS runtime..."
-    buildah from --name nodebuilder-snipeit -v "${PWD}:/usr/src:Z" docker.io/library/node:24.16.0-slim
+    buildah from --name nodebuilder-snipeit -v "${PWD}:/usr/src:Z" docker.io/library/node:24.24.0-slim
 fi
 
 echo "Build static UI files with node..."
